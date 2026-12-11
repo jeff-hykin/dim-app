@@ -1,13 +1,8 @@
 // deno-lint-ignore-file
 // deno-fmt-ignore-file
 // @ts-nocheck
-// https://github.com/dimensionalOS/dimos-desktop ui/tools/theme_resolve.ts at 5859c35e (5859c35ed51a775b3db1ca305d0f49adfaad4f4f), types stripped by tools/vendor_theme_resolve.js; do not edit
-// Works out every theme variable up front: var(), calc(), color-mix(), relative oklch(from …) and gradients become plain
-// values (colors as #rrggbb / rgb(r g b / a), lengths in px, numbers), so anything can use a theme without a CSS
-// engine (Android, the Rust side, tests). What it can't work out is refused: a theme is only what this can resolve.
-//
-//     resolveTheme({ "--dimos-desktop--a": "#fff", "--dimos-desktop--b": "color-mix(in oklab, var(--dimos-desktop--a) 50%, black)" })
-//     → { values: { "--dimos-desktop--a": { css: "#ffffff", … }, "--dimos-desktop--b": { css: "#636363", … } }, problems: [] }
+// https://github.com/dimensionalOS/dimos-desktop ui/tools/theme_resolve.ts at c4417b7e (c4417b7efeba456d225135b0bdf222ca156eda27), types stripped by tools/vendor_theme_resolve.js; do not edit
+// Works out every theme variable up front (var, calc, color-mix, relative colors, gradients) into plain values; what it can't work out is refused.
 class Unresolvable extends Error {
 }
 const fail = (message) => {
@@ -460,7 +455,6 @@ export function reversedStops(stops) {
     return [...stops].reverse().map((stop) => "hint" in stop ? { hint: flip(stop.hint) } : { color: stop.color, at: [...stop.at].reverse().map(flip) });
 }
 export const reversedListCss = (stops) => stopsCss(reversedStops(stops));
-// any node, worked out, as CSS text
 // functions kept as written, their arguments worked out (timing functions and filters)
 const KEEP = new Set(["cubic-bezier", "steps", "blur", "brightness", "contrast", "drop-shadow", "grayscale", "hue-rotate", "invert", "opacity", "saturate", "sepia"]);
 function text(node) {
