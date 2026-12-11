@@ -5,9 +5,9 @@ import { assertEquals } from "jsr:@std/assert@1"
 // the current html[data-skin]), and localStorage
 const storage = new Map()
 const SKINS = {
-    portal: { colorScheme: "dark", "--radius-lg": "0px" },
-    vibeslop: { colorScheme: "dark", "--radius-lg": "16px" },
-    research: { colorScheme: "light", "--radius-lg": "10px" },
+    portal: { colorScheme: "dark", "--dimos-desktop--effect--radius-lg": "0px" },
+    vibeslop: { colorScheme: "dark", "--dimos-desktop--effect--radius-lg": "16px" },
+    research: { colorScheme: "light", "--dimos-desktop--effect--radius-lg": "10px" },
 }
 const fakeStyle = () => ({
     props: {},
@@ -34,7 +34,9 @@ const head = []
 Object.assign(globalThis, {
     document: {
         documentElement: root,
-        head: { prepend: (node) => head.unshift(node) },
+        head: { prepend: (node) => head.unshift(node), lastElementChild: null, append() {} },
+        getElementById: () => null,
+        querySelectorAll: () => [],
         body: { classList: { add: (c) => classes.add(c), toggle: (c, on) => on ? classes.add(c) : classes.delete(c) } },
         fonts: { load: () => Promise.resolve(), ready: Promise.resolve() },
         querySelector: (selector) =>
@@ -46,9 +48,15 @@ Object.assign(globalThis, {
         return { colorScheme: skin.colorScheme, getPropertyValue: (name) => skin[name] ?? "" }
     },
     parent: globalThis,
+    // Desktop's themes API: the device's default for new web users
+    fetch: () => Promise.resolve(Response.json({ default: "portal", themes: [] })),
 })
 Object.defineProperty(globalThis, "localStorage", {
-    value: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) },
+    value: {
+        getItem: (k) => storage.get(k) ?? null,
+        setItem: (k, v) => storage.set(k, String(v)),
+        removeItem: (k) => storage.delete(k),
+    },
     configurable: true,
 })
 Object.defineProperty(globalThis, "location", {
@@ -70,10 +78,10 @@ Deno.test("links Desktop's /theme.css once, and shows Portal with nothing saved"
     assertEquals(attributes.has("data-dim-square"), true)
 })
 
-Deno.test("follows the skin Desktop saves, live: html[data-skin], and light/dark from the skin's color-scheme", () => {
+Deno.test("follows this browser's theme pick (dimos.theme), live: html[data-skin], and light/dark from the skin's color-scheme", () => {
     const seen = []
     onThemeChange((detail) => seen.push(detail))
-    desktopSaves("portal.theme", "vibeslop")
+    desktopSaves("dimos.theme", "vibeslop")
     assertEquals([root.dataset.skin, desktopSkin(), themeName(), classes.has("dark")], [
         "vibeslop",
         "vibeslop",
@@ -81,7 +89,7 @@ Deno.test("follows the skin Desktop saves, live: html[data-skin], and light/dark
         true,
     ])
     assertEquals(attributes.has("data-dim-square"), false)
-    desktopSaves("portal.theme", "research")
+    desktopSaves("dimos.theme", "research")
     assertEquals([themeName(), root.dataset.dimTheme, classes.has("dark")], ["research", "research", false])
     assertEquals(seen.at(-1), { dark: false, theme: "research", skin: "research", corners: "theme" })
 })

@@ -38,9 +38,12 @@ export {
     insets,
     isDark,
     onDesktop,
+    onTheme,
     onThemeChange,
     THEME_FONTS,
     themeColors,
     themeFontsReady,
     themeName,
 } from "./source/theme.js"
+export { chosenTheme, pageVars, themeInEffect, themeOf, themeState } from "./source/theme_client.js"
+export { resolveTheme } from "./source/theme_resolve.js"

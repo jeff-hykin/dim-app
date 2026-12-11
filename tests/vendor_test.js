@@ -2,9 +2,9 @@
 import { assert, assertEquals } from "jsr:@std/assert@1"
 
 const vendor = new URL("../tools/vendor.js", import.meta.url).pathname
-const run = async (folder) => {
+const run = async (folder, ...extra) => {
     const { code, stdout, stderr } = await new Deno.Command(Deno.execPath(), {
-        args: ["run", "-A", "--no-lock", vendor, folder],
+        args: ["run", "-A", "--no-lock", vendor, folder, ...extra],
         stdout: "piped",
         stderr: "piped",
     }).output()
@@ -20,7 +20,19 @@ Deno.test("vendor.js: mod.js brings every source file it re-exports, in source/"
         await run(folder)
         const mod = await Deno.readTextFile(`${folder}/mod.js`)
         assert(mod.includes('from "./source/dim_app.js"'))
-        for (const file of ["dim_app.js", "zenoh.js", "topic.js", "theme.js", "frontend.js", "ui.js", "binary.js"]) {
+        for (
+            const file of [
+                "dim_app.js",
+                "zenoh.js",
+                "topic.js",
+                "theme.js",
+                "theme_client.js",
+                "theme_resolve.js",
+                "frontend.js",
+                "ui.js",
+                "binary.js",
+            ]
+        ) {
             assert(await exists(`${folder}/source/${file}`), file)
         }
         assert(!(await exists(`${folder}/source/zenoh.d.ts`)), "no .d.ts unless the app keeps types")
@@ -78,6 +90,26 @@ Deno.test("vendor.js: an app's pre-0.20.4 zenoh_gateway_client.js is replaced by
         assert(!(await exists(`${folder}/source/zenoh_gateway_client.js`)))
         assert(await exists(`${folder}/source/vendor/zenoh-gateway/zenoh_gateway.js`))
         assert(!out.includes("skip"), out)
+    } finally {
+        await Deno.remove(folder, { recursive: true })
+    }
+})
+
+Deno.test("vendor.js --index: an app's old first-paint block is replaced in place by the per-browser one", async () => {
+    const folder = await Deno.makeTempDir()
+    try {
+        await Deno.writeTextFile(`${folder}/mod.js`, "")
+        const old =
+            '<!-- dim-app first-paint (old) -->\n<script>localStorage.getItem("portal.theme")</script>\n<!-- /dim-app first-paint -->'
+        await Deno.writeTextFile(
+            `${folder}/index.html`,
+            `<html>\n<head>\n    <meta charset="utf-8">\n    ${old}\n    <title>x</title>\n</head>\n</html>\n`,
+        )
+        await run(folder, "--index", `${folder}/index.html`)
+        const html = await Deno.readTextFile(`${folder}/index.html`)
+        assertEquals(html.match(/<!-- dim-app first-paint/g)?.length, 1)
+        assert(html.includes('localStorage.getItem("dimos.theme")') && html.includes("dimos.theme.default"))
+        assert(html.includes("--dimos-desktop--primary--bg--page") && html.includes("<title>x</title>"))
     } finally {
         await Deno.remove(folder, { recursive: true })
     }

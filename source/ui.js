@@ -15,9 +15,9 @@ function el(tag, style, text) {
     return node
 }
 
-const FONT = "font:13px/1.45 var(--sans,system-ui,-apple-system,sans-serif);"
+const FONT = "font:13px/1.45 var(--dimos-desktop--font--body,system-ui,-apple-system,sans-serif);"
 const BUTTON = FONT +
-    "padding:6px 14px;border-radius:var(--radius,6px);border:1px solid var(--border,rgba(127,127,127,.4));cursor:pointer;"
+    "padding:6px 14px;border-radius:var(--dimos-desktop--effect--radius-md,6px);border:1px solid var(--dimos-desktop--line--normal,rgba(127,127,127,.4));cursor:pointer;"
 
 function toast(message, kind) {
     let stack = document.getElementById("dim-app-toasts")
@@ -30,13 +30,17 @@ function toast(message, kind) {
         document.body.append(stack)
     }
     // the theme's .dim-toast look: a card-colored pill, the border tinted by kind
-    const edges = { ok: "var(--ok,#2e7d32)", warn: "var(--warn,#b26a00)", error: "var(--danger,#c62828)" }
+    const edges = {
+        ok: "var(--dimos-desktop--primary--fg--ok,#2e7d32)",
+        warn: "var(--dimos-desktop--primary--fg--warn,#b26a00)",
+        error: "var(--dimos-desktop--primary--fg--danger,#c62828)",
+    }
     const item = el(
         "div",
         FONT +
-            "font-size:12.5px;padding:8px 16px;border-radius:999px;background:var(--card,#1e1e1e);color:var(--fg,#eee);" +
-            `border:1px solid ${edges[kind] ?? "var(--border,rgba(127,127,127,.4))"};` +
-            "box-shadow:var(--shadow-lg,0 4px 16px rgba(0,0,0,.3))",
+            "font-size:12.5px;padding:8px 16px;border-radius:999px;background:var(--dimos-desktop--overlay--card,#1e1e1e);color:var(--dimos-desktop--primary--fg--normal,#eee);" +
+            `border:1px solid ${edges[kind] ?? "var(--dimos-desktop--line--normal,rgba(127,127,127,.4))"};` +
+            "box-shadow:var(--dimos-desktop--effect--shadow-lg,0 4px 16px rgba(0,0,0,.3))",
         message,
     )
     stack.append(item)
@@ -106,9 +110,9 @@ export function showUi(method, args = {}, id = null) {
         const box = el(
             "div",
             FONT +
-                "min-width:320px;max-width:520px;padding:18px;border-radius:var(--radius-lg,8px);display:flex;flex-direction:column;gap:10px;" +
-                "background:var(--card,var(--bg,#1e1e1e));color:var(--fg,#eee);border:1px solid var(--border,transparent);" +
-                "box-shadow:var(--shadow-lg,0 12px 40px rgba(0,0,0,.5))",
+                "min-width:320px;max-width:520px;padding:18px;border-radius:var(--dimos-desktop--effect--radius-lg,8px);display:flex;flex-direction:column;gap:10px;" +
+                "background:var(--dimos-desktop--overlay--card,var(--dimos-desktop--primary--bg--page,#1e1e1e));color:var(--dimos-desktop--primary--fg--normal,#eee);border:1px solid var(--dimos-desktop--line--normal,transparent);" +
+                "box-shadow:var(--dimos-desktop--effect--shadow-lg,0 12px 40px rgba(0,0,0,.5))",
         )
         box.setAttribute("role", "dialog")
         box.dataset.dimAppUi = method
@@ -123,7 +127,7 @@ export function showUi(method, args = {}, id = null) {
             box.append(
                 el(
                     "pre",
-                    "margin:0;padding:8px;border-radius:var(--radius,6px);background:var(--muted,rgba(127,127,127,.15));font-family:var(--mono,monospace);white-space:pre-wrap",
+                    "margin:0;padding:8px;border-radius:var(--dimos-desktop--effect--radius-md,6px);background:var(--dimos-desktop--compat--muted,rgba(127,127,127,.15));font-family:var(--dimos-desktop--font--mono,monospace);white-space:pre-wrap",
                     look.command,
                 ),
             )
@@ -133,7 +137,7 @@ export function showUi(method, args = {}, id = null) {
             input = el(
                 "input",
                 FONT +
-                    "padding:6px 8px;border-radius:var(--radius,6px);border:1px solid var(--input,rgba(127,127,127,.5));background:transparent;color:inherit",
+                    "padding:6px 8px;border-radius:var(--dimos-desktop--effect--radius-md,6px);border:1px solid var(--dimos-desktop--compat--input,rgba(127,127,127,.5));background:transparent;color:inherit",
             )
             Object.assign(input, look.input, { autocomplete: "off" })
             box.append(input)
@@ -144,8 +148,8 @@ export function showUi(method, args = {}, id = null) {
             "button",
             BUTTON +
                 (look.danger
-                    ? "border:0;color:var(--danger-fg,#fff);background:var(--danger,#c62828)"
-                    : "border:0;color:var(--primary-fg,#fff);background:var(--primary,#2f6fed)"),
+                    ? "border:0;color:var(--dimos-desktop--solid--fg--danger,#fff);background:var(--dimos-desktop--primary--fg--danger,#c62828)"
+                    : "border:0;color:var(--dimos-desktop--solid--fg--normal,#fff);background:var(--dimos-desktop--primary--fg--accent,#2f6fed)"),
             look.okText,
         )
         actions.append(cancel, ok)

@@ -10,7 +10,7 @@ Your app keeps its own server, in any language. dim-app also has an optional rea
 [serve.js](source/serve.js), for an app whose backend is a Deno module: see
 [Optional: dim-app's own server](#optional-dim-apps-own-server).
 
-Layout: [mod.js](mod.js) re-exports the whole API (`import { DimApp, initTheme } from "./dim-app/mod.js"`); the files
+Layout: [mod.js](mod.js) re-exports the whole API (`import { DimApp, initTheme, onTheme } from "./dim-app/mod.js"`); the files
 are in [source/](source), their tests in [tests/](tests) (`deno test -A`), and [tools/vendor.js](tools/vendor.js)
 vendors them into an app.
 
@@ -586,17 +586,98 @@ options take `onUpdate(session)` (each poll) and an AbortSignal `signal` (cancel
 
 ## Theme: Desktop's /theme.css
 
-All theme values live in dimOS Desktop: it serves every skin's tokens (the theme contract: `--bg --fg --muted-fg
---primary --primary-fg --ok --warn --danger --info --surface --raised --input-bg --hover --sel --border --border-strong
---hair --radius --radius-sm --radius-lg --radius-xl --radius-pill --shadow --shadow-lg --blur --sans --mono --display
---label-case --track-label`, and the rest of the names below) as `/theme.css`, Portal as `:root` and each skin as
-`html[data-skin="<id>"]`. [theme.css](source/theme.css) here is only the components, written against those tokens.
-[theme.js](source/theme.js) links Desktop's stylesheet (an app at `/apps/<name>/` reaches it as `../../theme.css`) and sets
-`html[data-skin]` and `html[data-corners]` from what Desktop saved (`localStorage["portal.theme"]` /
-`["portal.corners"]`, Desktop's origin), so an app looks like the Desktop around it in every skin — Vibeslop, Hackerman,
-Research, … — and re-themes the moment Desktop changes skin or corners (the `storage` event); the skin's color-scheme
-picks the light or dark structural rules (`body.science.dark`). Off Desktop, theme.css's one bundled fallback: Portal's
-tokens. Apps have no theme switch of their own.
+All theme values live in dimOS Desktop. It serves every theme's variables as `/theme.css`: Portal as `:root`, each
+other theme (built-in or one a user made) as `html[data-skin="<id>"]`. Every name is `--dimos-desktop--<group>--…`
+(`--dimos-desktop--primary--bg--page`, `--dimos-desktop--primary--fg--normal`, `--dimos-desktop--line--normal`,
+`--dimos-desktop--effect--radius-lg`, `--dimos-desktop--font--mono`, …); Desktop's `docs/themes.md` lists them all.
+[theme.css](source/theme.css) here is only the components, written against those variables.
+
+Each browser picks its own theme: two people on one robot can see different ones. The pick is `localStorage`
+`dimos.theme` on Desktop's origin; with no pick, a browser shows the device's default for new web users
+(`GET /gateways/desktop/themes`, cached in `dimos.theme.default`). The old per-device `portal.theme` is read once as
+the pick, then only mirrors the theme in effect for apps on an older dim-app. [theme_client.js](source/theme_client.js)
+does all of that. [theme.js](source/theme.js)'s `initTheme()` links Desktop's stylesheet (an app at `/apps/<name>/`
+reaches it as `../../theme.css`), sets `html[data-skin]` to the theme in effect and `html[data-corners]` from Desktop's
+corners (`portal.corners`), and follows every change live, with no reload: another tab's pick (the `storage` event),
+and the shell's `{type: "dimos-theme", id, preview, version}` message (a new pick, the theme tweaker's unsaved values,
+a custom theme saved). The theme's color-scheme picks the light or dark structural rules (`body.science.dark`). Off
+Desktop, theme.css's one bundled fallback: Portal's variables. Apps have no theme switch of their own.
+
+```js
+import "./dim-app/source/theme.css" // the vendored copy (vendor.js, below)
+import { initTheme, onTheme } from "./dim-app/source/theme.js"
+
+initTheme() // Desktop's /theme.css, <html data-skin data-corners>, <body class="science [dark]">
+```
+
+### onTheme: the theme as data
+
+For what CSS can't reach (a canvas, a 3D scene, a chart library, a native widget), `onTheme(callback)` calls
+`callback({ id, name, dark, css, values })` when the page loads and on every change, and returns a function that stops
+it:
+
+```js
+import { onTheme } from "./dim-app/source/theme.js" // or ./dim-app/mod.js
+
+const off = onTheme(({ id, name, dark, css, values }) => {
+    renderer.setClearColor(values["--dimos-desktop--view--bg"].css)
+    grid.material.color.setRGB(...values["--dimos-desktop--view--grid"].rgba.slice(0, 3))
+})
+```
+
+- `id`, `name`: the theme's; `dark`: its `mode.dark`.
+- `css`: the theme's variables as CSS text (`:root { --dimos-desktop--…: …; }`), every one it ends up with, as declared.
+- `values`: each variable worked out by [theme_resolve.js](source/theme_resolve.js) (Desktop's resolver, vendored by
+  [tools/vendor_theme_resolve.js](tools/vendor_theme_resolve.js)), nothing left to compute:
+  `{ kind: "color", css: "#7cc8ec", rgba: [r, g, b, a] }` (channels 0..1), `{ kind: "gradient" | "list", css, stops }`,
+  or `{ kind: "other", css }` (a length in px, a number, a font list).
+
+It reads `GET /gateways/desktop/themes/<id>/vars` (Desktop lets every app call it without declaring it). On a Desktop
+without that route, or off Desktop, `values` are the `--dimos-desktop--…` variables the page's own stylesheets give it.
+`onThemeChange(listener)` (`{dark, theme, skin, corners}`) and `themeColors()` still work and read the new names.
+
+### theme: 2 in dimos.yaml
+
+`/theme.css` also declares every old short name (`--bg`, `--primary`, `--radius`, …) as an alias of its new name, so an
+app that reads them keeps working. An app whose `dimos.yaml` says
+
+```yaml
+spec-version: v1.9
+theme: 2
+```
+
+gets `/theme.css` without those aliases: it must use only the `--dimos-desktop--…` names (its own CSS, inline styles,
+and the vendored dim-app, which reads only the new names from v0.28.0). `dimos-desktop app check` flags old names,
+hardcoded colors (with the variable to use) and a missing `theme: 2`.
+
+### The app's icon: one themed icon.svg
+
+An app has one `icon.svg` (no `icons/light.svg` / `icons/dark.svg`). Desktop serves it with the theme's values set
+inside it, so its colors read the theme's variables, each with its own color as the fallback:
+
+```svg
+<stop offset="0" style="stop-color: var(--dimos-desktop--icon--secondary, #e6d4ff)"/>
+<stop offset="1" style="stop-color: var(--dimos-desktop--icon--primary, #8b5cff)"/>
+<use href="#glyph" style="opacity: calc(0.35 + 0.25 * var(--dimos-desktop--mode--dark, 1))"/>
+```
+
+`--dimos-desktop--icon--primary` is the main color, `--dimos-desktop--icon--secondary` the second one (the other end
+of the glyph's gradient), and `--dimos-desktop--mode--dark` is 1 in a dark theme and 0 in a light one, for anything
+that should differ between them (a glow, a core's brightness). `dimos-desktop app icon` makes one, and `app check`
+flags an icon.svg that doesn't read all three.
+
+### Moving an app to theme v2
+
+1. Refresh its vendored dim-app and its `index.html` first-paint block (below), at v0.28.0 or newer.
+2. Rename the old short names in its sources with Desktop's `ui/tools/theme_rename.ts` (from a dimos-desktop checkout;
+   `--dry` lists what it would change): `deno run -A <dimos-desktop>/ui/tools/theme_rename.ts frontend/src frontend/index.html`.
+   Then look for a line that now sets a variable to itself (`--dimos-desktop--x: var(--dimos-desktop--x)`, from two
+   old names that became one) and delete it.
+3. Read a canvas's or 3D scene's colors from `onTheme` instead of the old names.
+4. Make `icon.svg` the one themed icon (above), add `theme: 2` (and `spec-version: v1.9`) to `dimos.yaml`, and run
+   `dimos-desktop app check .` until it has nothing to say about the theme.
+
+### Components and fonts
 
 Components: `.dim-btn` (`.primary` `.ghost` `.danger` `.sm` `.lg` `.icon` `.round`, `.on` / `aria-pressed`),
 `.dim-input` / `.dim-select` / `.dim-textarea`, `.dim-ask` (input + send button), `.dim-check` (`.box` / `.ring`),
@@ -604,36 +685,30 @@ Components: `.dim-btn` (`.primary` `.ghost` `.danger` `.sm` `.lg` `.icon` `.roun
 underline tabs), `.dim-chip` / `.dim-badge` (`.ok` `.warn` `.danger` `.solid`), `.dim-dot`, `.dim-menu` +
 `.dim-menu-item`, `.dim-tooltip`, `.dim-card` / `.dim-panel` (`.glass`), `.dim-sheet` / `.dim-modal` (header, footer),
 `.dim-kv`, `.dim-table`, `.dim-alert`, `.dim-toast`, and type: `.dim-title` (the app's name in its bar), `.dim-h1`,
-`.dim-h2`, `.dim-h3` / `.dim-label`, `.dim-mono`. App CSS stays on the variables (`--fg`, `--muted-fg`, `--card`,
-`--border`, `--primary`, `--sel`, `--radius`, `--radius-lg`, `--radius-pill`, `--sans`, `--mono`, `--display`, …): a
-square skin (panel radius 0, like Portal) also squares every corner, as Portal's doc does.
+`.dim-h2`, `.dim-h3` / `.dim-label`, `.dim-mono`. App CSS stays on the variables: a square theme (panel radius 0, like
+Portal) also squares every corner, as Portal's doc does.
 
 The four faces are bundled in [fonts/](source/fonts) (latin subset, OFL) and declared with `font-display: block`; `initTheme()`
 starts loading all of them, and `themeFontsReady()` resolves when they are in. Nothing is fetched from the network.
 
+### Vendoring dim-app and the first-paint block
+
 Apps vendor dim-app (no build step at runtime, works offline) into a `dim-app/` folder that mirrors this repo:
 `dim-app/mod.js` (everything) and/or `dim-app/source/<file>` (one file and what it imports: `zenoh.js` needs
-`vendor/zenoh-gateway/`, `react.js` needs `backend_state.js` and `desktop.js`, …). [vendor.js](tools/vendor.js)
-refreshes the files the folder already has (and brings any file they import) from the version in its URL, which is how an
-app pins a version. A folder from before v0.18.0 (files at its top, `dim-app/zenoh.js`) is moved into `source/`, so its
-imports become `dim-app/source/zenoh.js` (or `dim-app/mod.js`).
+`vendor/zenoh-gateway/`, `react.js` needs `backend_state.js` and `desktop.js`, `theme.js` needs `theme_client.js` and
+`theme_resolve.js`, …). [vendor.js](tools/vendor.js) refreshes the files the folder already has (and brings any file
+they import) from the version in its URL, which is how an app pins a version. A folder from before v0.18.0 (files at its
+top, `dim-app/zenoh.js`) is moved into `source/`, so its imports become `dim-app/source/zenoh.js` (or `dim-app/mod.js`).
 
 ```sh
-deno run -A https://raw.githubusercontent.com/dimensionalOS/ddtk/v0.21.0/tools/vendor.js frontend/src/dim-app --index frontend/index.html
+deno run -A https://raw.githubusercontent.com/jeff-hykin/dim-app/v0.28.0/tools/vendor.js frontend/src/dim-app --index frontend/index.html
 ```
 
 `--index` also keeps [first_paint.html](source/first_paint.html) in the app's `index.html` (inserted at the top of `<head>`,
-then replaced in place): Desktop's `/theme.css` and its saved skin before any CSS or JS loads (off Desktop, Portal's page
-color), so an app's first frame is already in Desktop's look. `initTheme()` also posts
-`{type: "dimos-ready"}` to Desktop once the themed page has painted, and Desktop fades the app's frame in.
-
-```js
-import "./dim-app/source/theme.css" // the vendored copy (vendor.js, above)
-import { initTheme, onThemeChange, themeColors } from "./dim-app/source/theme.js"
-
-initTheme() // Desktop's /theme.css, <html data-skin data-corners>, <body class="science [dark]">
-onThemeChange(() => renderer.setClearColor(themeColors().sceneBg)) // canvases + 3D: --scene-bg, --scene-grid, --cat-1..4
-```
+then replaced in place): Desktop's `/theme.css` and this browser's theme (`dimos.theme`, else the cached device default,
+else the old `portal.theme` once) before any CSS or JS loads (off Desktop, Portal's page color), so an app's first frame
+is already in its theme. `initTheme()` also posts `{type: "dimos-ready"}` to Desktop once the themed page has painted,
+and Desktop fades the app's frame in.
 
 ## Popups + privileged commands
 
@@ -649,7 +724,7 @@ const res = await app.sudo.run(["route", "-n", "add", "-host", "231.1.1.1", "-in
 // res = { exitCode, out, stdout, stderr, cancelled }
 ```
 
-The frontend draws them (a plain overlay, styled by the page's `--bg`/`--fg`/`--accent` if it has them). A backend's
+The frontend draws them (a plain overlay, styled by the page's `--dimos-desktop--primary--bg--page`/`--dimos-desktop--primary--fg--normal`/`--dimos-desktop--compat--accent` if it has them). A backend's
 call is shown on every open frontend of the app and the first answer wins; with none open, it rejects. `sudo.run` shows
 a password prompt with the exact command, then the server runs it with `sudo -S`; Cancel resolves with
 `cancelled: true`.

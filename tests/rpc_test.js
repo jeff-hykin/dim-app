@@ -13,7 +13,6 @@ import {
     listModules,
     moduleAddress,
     MSG_REF,
-    msgRef,
     ndarray,
     rpcMsg,
     rpcName,

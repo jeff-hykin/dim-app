@@ -32,6 +32,9 @@ uses:
         - GET /info/apps
         # desktop_events.js (backend, no zenoh-gateway): Desktop's event stream
         - GET /ui/events
+        # theme_client.js: the device's default theme for new web users, and onTheme's theme variables (Desktop lets every app call these undeclared)
+        - GET /themes
+        - GET /themes/{id}/vars
     # zenoh.js (getZenoh, DimApp, desktop_events.js, gateway_base.js's watchConfig — so watchSharedConfig and
     # watchRecordingsDir): Subscription.update needs >=0.5.1
     "@zenoh-gateway": ">=0.5.1"
