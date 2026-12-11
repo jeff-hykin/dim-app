@@ -633,6 +633,8 @@ import { initTheme, onThemeChange, themeColors } from "./dim-app/source/theme.js
 
 initTheme() // Desktop's /theme.css, <html data-skin data-corners>, <body class="science [dark]">
 onThemeChange(() => renderer.setClearColor(themeColors().sceneBg)) // canvases + 3D: --scene-bg, --scene-grid, --cat-1..4
+// or in one call, no DimApp instance needed: the theme now, onChange on every change, theme.off() to stop
+const theme = DimApp.loadTheme({ onChange: ({ colors }) => renderer.setClearColor(colors.sceneBg) })
 ```
 
 ## Popups + privileged commands

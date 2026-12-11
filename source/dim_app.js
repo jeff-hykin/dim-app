@@ -14,6 +14,7 @@
 
 import { getZenoh, updatedOptions } from "./zenoh.js"
 import { rosCodec, rosTypeName, rosTypeOfSample } from "./ros.js"
+import { corners, desktopSkin, initTheme, isDark, onThemeChange, themeColors } from "./theme.js"
 import { callRpc, DimRpcError, isCoordinatorAddress, isRpcAddress, listModules, moduleAddress, rpcName } from "./rpc.js"
 
 const MISSING_ENDPOINT = 'DimApp needs msgDecodeEndpoint, e.g. "../../gateways/dimos/msgs.js" ' +
@@ -29,6 +30,19 @@ export function dimosKey(topic) {
 }
 
 export class DimApp {
+    /**
+     * Applies Desktop's theme to the page and keeps following it (initTheme), and returns it now: `{ skin, dark,
+     * corners, colors }` (colors: themeColors()). `onChange` gets the same shape on every theme change; the returned
+     * object's `off()` stops that. No instance needed: `const theme = DimApp.loadTheme({ onChange: redraw })`.
+     * @param {{ onChange?: (theme: import("./dim_app.d.ts").LoadedTheme) => void }} [options]
+     */
+    static loadTheme({ onChange } = {}) {
+        initTheme()
+        const current = () => ({ skin: desktopSkin(), dark: isDark(), corners: corners(), colors: themeColors() })
+        const off = onChange ? onThemeChange(() => onChange(current())) : () => false
+        return { ...current(), off }
+    }
+
     /** @type {any} the loaded codec module (null until `msgsReady` resolves, or when it couldn't load) */
     msgs = null
     #warned = new Set()
