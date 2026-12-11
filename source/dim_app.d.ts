@@ -2,7 +2,6 @@
 import type { AppZenoh, GetZenohOptions, SubscribeOptions } from "./zenoh.d.ts"
 import type { RosCodec, RosDistro } from "./ros.d.ts"
 import type { CallOptions } from "./rpc.d.ts"
-import type { Corners, themeColors } from "./theme.d.ts"
 
 /** The codec module the dimos gateway serves (GET /msgs.js); see its msgs.ts for the per-message types. */
 export interface MsgsModule {
@@ -77,17 +76,7 @@ export interface DimAppOptions extends GetZenohOptions {
     rosDistro?: RosDistro
 }
 export function dimosKey(topic: string): string
-/** Desktop's theme as DimApp.loadTheme() gives it */
-export interface LoadedTheme {
-    /** Desktop's skin id ("portal", "research", "vibeslop", …) */
-    skin: string
-    dark: boolean
-    corners: Corners
-    colors: ReturnType<typeof themeColors>
-}
 export class DimApp {
-    /** Applies Desktop's theme and keeps following it; returns it now. `onChange` gets it on every change; `off()` stops that. */
-    static loadTheme(options?: { onChange?: (theme: LoadedTheme) => void }): LoadedTheme & { off: () => boolean }
     constructor(options: DimAppOptions)
     readonly msgDecodeEndpoint: string | null
     readonly zenoh: AppZenoh

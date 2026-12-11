@@ -96,15 +96,3 @@ Deno.test("Desktop's corners follow too", () => {
     desktopSaves("portal.corners", "theme")
     assertEquals([root.dataset.corners, root.style.props["--dim-corner-radius"]], [undefined, undefined])
 })
-
-Deno.test("DimApp.loadTheme applies the theme, returns it, and calls onChange until off()", async () => {
-    const { DimApp } = await import("../source/dim_app.js")
-    const seen = []
-    const theme = DimApp.loadTheme({ onChange: (now) => seen.push(now) })
-    assertEquals([theme.skin, theme.dark, typeof theme.colors.bg], [desktopSkin(), themeName() === "portal", "string"])
-    desktopSaves("portal.theme", "vibeslop")
-    assertEquals([seen.at(-1).skin, seen.at(-1).dark], ["vibeslop", true])
-    theme.off()
-    desktopSaves("portal.theme", "research")
-    assertEquals(seen.at(-1).skin, "vibeslop")
-})
