@@ -208,19 +208,18 @@ async function askDefault() {
 }
 
 /**
- * One message of GET /gateways/desktop/ui/theme/events (pure: what to show next).
+ * The page's theme state after one of Desktop's bus events (pure): `themes` (the list changed: new CSS, so a new
+ * version) or `theme-preview` {css} (the tweaker's live values, null when it stops); any other event changes nothing.
  * @param {ThemeState} state
- * @param {{ type?: string, version?: number, css?: string | null, preview?: string | null }} event
+ * @param {{ type?: string, css?: string | null }} event
+ * @param {number} [now]
  * @returns {ThemeState}
  */
-export function themeEventState(state, event) {
-    if (event.type === "state") {
-        return { ...state, preview: event.preview ?? null }
-    }
+export function themeEventState(state, event, now = Date.now()) {
     if (event.type === "themes") {
-        return { ...state, version: event.version ?? Date.now() }
+        return { ...state, version: now }
     }
-    if (event.type === "preview") {
+    if (event.type === "theme-preview") {
         return { ...state, preview: event.css ?? null }
     }
     return state
@@ -229,8 +228,9 @@ export function themeEventState(state, event) {
 /**
  * Starts following the theme on this page (idempotent): applies it now, then every change; returns its off. Which
  * theme this browser shows is its own pick in storage (`dimos.theme`), which every page of Desktop's origin shares and
- * hears change; a new theme list (new CSS) and the tweaker's live preview come from GET
- * /gateways/desktop/ui/theme/events (which an app declares under `uses: "@desktop-gateway"`).
+ * hears change. A new theme list (new CSS) and the tweaker's live preview are Desktop's bus events `themes` and
+ * `theme-preview`, followed here on GET /gateways/desktop/ui/events; GET /gateways/desktop/tweaker is the snapshot (an
+ * app lists the events under `uses: "@desktop-gateway": events:`).
  */
 export function followTheme() {
     // off Desktop: Portal, with nothing to follow
@@ -250,14 +250,25 @@ export function followTheme() {
     try {
         events = typeof EventSource === "undefined"
             ? null
-            : new EventSource(new URL("/gateways/desktop/ui/theme/events", location.href))
+            : new EventSource(new URL("/gateways/desktop/ui/events", location.href))
         events?.addEventListener("message", (message) => {
             try {
-                show(themeEventState(state, JSON.parse(String(message.data))))
+                const next = themeEventState(state, JSON.parse(String(message.data)))
+                if (next !== state) {
+                    show(next)
+                }
             } catch {
                 // not one of Desktop's
             }
         })
+        fetch(new URL("/gateways/desktop/tweaker", location.href)).then((r) => r.ok ? r.json() : null).then(
+            (tweaker) => {
+                if (tweaker && "preview" in tweaker) {
+                    show({ ...state, preview: tweaker.preview ?? null })
+                }
+            },
+            () => {},
+        )
     } catch {
         // no Desktop to follow: this browser's own pick only
     }

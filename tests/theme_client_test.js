@@ -129,17 +129,17 @@ Deno.test("onTheme: no pick follows the device's default; the old key is never r
     assertEquals((await next).id, "portal")
 })
 
-Deno.test("onTheme: follows GET ui/theme/events, with the tweaker's preview on top", async () => {
-    assertEquals(sources.map((source) => source.url), ["http://127.0.0.1:5555/gateways/desktop/ui/theme/events"])
+Deno.test("onTheme: follows Desktop's theme-preview event (GET ui/events), with the tweaker's preview on top", async () => {
+    assertEquals(sources.map((source) => source.url), ["http://127.0.0.1:5555/gateways/desktop/ui/events"])
     let next = nextTheme()
     saves(THEME_KEY, "green")
     assertEquals((await next).id, "green")
     next = nextTheme()
-    desktopSays({ type: "preview", css: "html:root {\n    --dimos-desktop--primary--bg--page: #ff0000;\n}\n" })
+    desktopSays({ type: "theme-preview", css: "html:root {\n    --dimos-desktop--primary--bg--page: #ff0000;\n}\n" })
     const previewed = await next
     assertEquals([previewed.id, previewed.values["--dimos-desktop--primary--bg--page"].css], ["green", "#ff0000"])
     next = nextTheme()
-    desktopSays({ type: "preview", css: null })
+    desktopSays({ type: "theme-preview", css: null })
     assertEquals((await next).values["--dimos-desktop--primary--bg--page"].css, "#003300")
     // a window message is nothing to it
     const before = seen.length
