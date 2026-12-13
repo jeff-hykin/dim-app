@@ -11,7 +11,25 @@ const VARS = {
 }
 const asked = []
 const deviceDefault = "green"
+// Desktop's GET /gateways/desktop/ui/theme/events: each EventSource the page opens, and what Desktop says on them
+const sources = []
+class FakeEventSource {
+    constructor(url) {
+        this.url = String(url)
+        this.listeners = []
+        sources.push(this)
+    }
+    addEventListener(type, listener) {
+        if (type === "message") {
+            this.listeners.push(listener)
+        }
+    }
+    close() {
+        sources.splice(sources.indexOf(this), 1)
+    }
+}
 Object.assign(globalThis, {
+    EventSource: FakeEventSource,
     document: {
         documentElement: root,
         head: {
@@ -33,7 +51,6 @@ Object.assign(globalThis, {
         getPropertyValue: () => "",
         [Symbol.iterator]: [][Symbol.iterator],
     }),
-    parent: globalThis,
     fetch: (url) => {
         const path = new URL(url, "http://127.0.0.1:5555").pathname
         asked.push(path)
@@ -77,7 +94,8 @@ const saves = (key, value) => {
     storage.set(key, value)
     dispatchEvent(Object.assign(new Event("storage"), { key }))
 }
-const shellSays = (data) => dispatchEvent(Object.assign(new Event("message"), { data, source: globalThis }))
+const desktopSays = (data) =>
+    sources.forEach((source) => source.listeners.forEach((listener) => listener({ data: JSON.stringify(data) })))
 
 Deno.test("onTheme: fires on load with the old per-device pick adopted, as data", async () => {
     const first = nextTheme()
@@ -111,20 +129,23 @@ Deno.test("onTheme: no pick follows the device's default; the old key is never r
     assertEquals((await next).id, "portal")
 })
 
-Deno.test("onTheme: fires on the shell's dimos-theme message, with the tweaker's preview on top", async () => {
+Deno.test("onTheme: follows GET ui/theme/events, with the tweaker's preview on top", async () => {
+    assertEquals(sources.map((source) => source.url), ["http://127.0.0.1:5555/gateways/desktop/ui/theme/events"])
     let next = nextTheme()
-    shellSays({ type: "dimos-theme", id: "green" })
+    saves(THEME_KEY, "green")
     assertEquals((await next).id, "green")
     next = nextTheme()
-    shellSays({ type: "dimos-theme", preview: "html:root {\n    --dimos-desktop--primary--bg--page: #ff0000;\n}\n" })
+    desktopSays({ type: "preview", css: "html:root {\n    --dimos-desktop--primary--bg--page: #ff0000;\n}\n" })
     const previewed = await next
     assertEquals([previewed.id, previewed.values["--dimos-desktop--primary--bg--page"].css], ["green", "#ff0000"])
     next = nextTheme()
-    shellSays({ type: "dimos-theme", preview: null })
+    desktopSays({ type: "preview", css: null })
     assertEquals((await next).values["--dimos-desktop--primary--bg--page"].css, "#003300")
-    // a message from anywhere else is ignored
+    // a window message is nothing to it
     const before = seen.length
-    dispatchEvent(Object.assign(new Event("message"), { data: { type: "dimos-theme", id: "portal" }, source: {} }))
+    dispatchEvent(
+        Object.assign(new Event("message"), { data: { type: "dimos-theme", id: "portal" }, source: globalThis }),
+    )
     assertEquals([seen.length, client.themeState().id], [before, "green"])
 })
 

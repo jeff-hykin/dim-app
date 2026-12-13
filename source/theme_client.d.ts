@@ -27,6 +27,7 @@ export function applyPreview(css: string | null, doc?: Document): void
 export function reloadThemeCss(version: string | number, doc?: Document): void
 export function isThemeMessage(data: unknown): data is ThemeMessage
 export function nextState(current: ThemeState, message: ThemeMessage): ThemeState
+export function themeEventState(current: ThemeState, event: { type?: string; version?: number; css?: string | null; preview?: string | null }): ThemeState
 export function followTheme(): () => void
 export function themeState(): ThemeState
 export function onThemeState(listener: (state: ThemeState) => void): () => boolean

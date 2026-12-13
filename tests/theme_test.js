@@ -31,7 +31,25 @@ const root = {
 }
 const classes = new Set()
 const head = []
+// Desktop's GET /gateways/desktop/ui/theme/events: each EventSource the page opens, and what Desktop says on them
+const sources = []
+class FakeEventSource {
+    constructor(url) {
+        this.url = String(url)
+        this.listeners = []
+        sources.push(this)
+    }
+    addEventListener(type, listener) {
+        if (type === "message") {
+            this.listeners.push(listener)
+        }
+    }
+    close() {
+        sources.splice(sources.indexOf(this), 1)
+    }
+}
 Object.assign(globalThis, {
+    EventSource: FakeEventSource,
     document: {
         documentElement: root,
         head: { prepend: (node) => head.unshift(node), lastElementChild: null, append() {} },
@@ -47,7 +65,6 @@ Object.assign(globalThis, {
         const skin = SKINS[root.dataset.skin] ?? SKINS.portal
         return { colorScheme: skin.colorScheme, getPropertyValue: (name) => skin[name] ?? "" }
     },
-    parent: globalThis,
     // Desktop's themes API: the device's default for new web users
     fetch: () => Promise.resolve(Response.json({ default: "portal", themes: [] })),
 })

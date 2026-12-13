@@ -35,6 +35,10 @@ uses:
         # theme_client.js: the device's default theme for new web users, and onTheme's theme variables (Desktop lets every app call these undeclared)
         - GET /themes
         - GET /themes/{id}/vars
+        # theme_client.js: followTheme's theme changes (a new theme list, the tweaker's live preview)
+        - GET /ui/theme/events
+        # desktop.js: openApp, in the window the user used last
+        - POST /ui/apps/{pkg}/open
     # zenoh.js (getZenoh, DimApp, desktop_events.js, gateway_base.js's watchConfig — so watchSharedConfig and
     # watchRecordingsDir): Subscription.update needs >=0.5.1
     "@zenoh-gateway": ">=0.5.1"

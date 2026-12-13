@@ -10,7 +10,7 @@
 // reaches it as ../../theme.css), and theme.css here holds only components written against them. Each browser picks
 // its own theme (theme_client.js: localStorage "dimos.theme", else the device's default); initTheme() links Desktop's
 // stylesheet, sets html[data-skin] to it and html[data-corners] from Desktop's corners ("portal.corners"), and follows
-// every change (the storage event, and the shell's "dimos-theme" message). The theme's color-scheme picks theme.css's
+// every change (the storage event, and Desktop's GET /gateways/desktop/ui/theme/events). The theme's color-scheme picks theme.css's
 // light or dark structural rules (body.science.dark). Off Desktop: theme.css's bundled Portal tokens.
 import { followTheme, onDesktop, onThemeState, themeState } from "./theme_client.js"
 export { onDesktop, onTheme } from "./theme_client.js"
@@ -144,67 +144,16 @@ export function initTheme() {
         }
     }
     apply()
-    signalReady()
     return themeName()
 }
 
-let readySent = false
-/** Tells Desktop (the page around an app's frame) that the app has painted in its theme, so the shell fades the frame
- * in now instead of waiting for the frame's load event: `{type: "dimos-ready"}`, once, two frames after initTheme(). */
-function signalReady() {
-    if (readySent || globalThis.parent === globalThis.self) {
-        return
-    }
-    readySent = true
-    requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-            try {
-                parent.postMessage({ type: "dimos-ready" }, location.origin)
-            } catch {
-                // not Desktop's origin: nothing to tell
-            }
-        })
-    )
-}
-
-const INSET_SIDES = ["top", "bottom", "left", "right"]
-let insetsInstalled = false
-
 /**
- * How much of the page Desktop's shell covers (its floating dock over the bottom edge), as `--dim-inset-top/bottom/
- * left/right` on :root, in px; 0 when not inside Desktop. The shell posts `{type: "dimos-inset", top, bottom, left,
- * right}` on load and on every change; this asks for it once too, in case the page started listening late.
- * `initTheme()` calls it. Keep controls, panels and the ends of scrolling lists above `var(--dim-inset-bottom)`.
+ * How much of the page Desktop's shell covers (its floating dock over the bottom edge) is `--dim-inset-top/bottom/
+ * left/right` on :root, in px: Desktop sets them inline on the page's <html> itself (every app is on its origin), and
+ * theme.css makes them 0 when not inside Desktop. Keep controls, panels and the ends of scrolling lists above
+ * `var(--dim-inset-bottom)`. Kept so older callers still work: there's nothing for a page to do.
  */
-export function initInsets() {
-    if (insetsInstalled) {
-        return
-    }
-    insetsInstalled = true
-    const root = document.documentElement
-    for (const side of INSET_SIDES) {
-        if (!root.style.getPropertyValue(`--dim-inset-${side}`)) {
-            root.style.setProperty(`--dim-inset-${side}`, "0px")
-        }
-    }
-    addEventListener("message", (event) => {
-        const data = event.data
-        if (event.origin !== location.origin || data?.type !== "dimos-inset" || event.source !== parent) {
-            return
-        }
-        for (const side of INSET_SIDES) {
-            const value = Number(data[side])
-            root.style.setProperty(`--dim-inset-${side}`, `${Number.isFinite(value) && value > 0 ? value : 0}px`)
-        }
-    })
-    try {
-        if (parent !== globalThis) {
-            parent.postMessage({ type: "dimos-inset-request" }, location.origin)
-        }
-    } catch {
-        // no parent to ask
-    }
-}
+export function initInsets() {}
 
 /** The current insets in px, `{ top, bottom, left, right }` (all 0 outside Desktop). */
 export function insets() {

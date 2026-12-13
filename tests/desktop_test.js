@@ -4,17 +4,19 @@ import { appInstalled, openApp, underDesktop } from "../source/desktop.js"
 
 const APPS = { apps: [{ name: "dim-controller", title: "Controller", url: "/apps/dim-controller/" }] }
 
-/** Runs `body` as a page at `href`, with fetch / parent / open faked; returns what they saw. */
-async function asPage(href, { framed = true } = {}, body) {
-    const seen = { fetches: [], posts: [], opened: [] }
+/** Runs `body` as a page at `href`, with fetch / open faked (`windows`: whether Desktop has a window to open in); returns what they saw. */
+async function asPage(href, { windows = true } = {}, body) {
+    const seen = { fetches: [], opened: [] }
     const real = { fetch: globalThis.fetch, open: globalThis.open }
-    const fakeParent = framed
-        ? { location: { origin: new URL(href).origin }, postMessage: (data, origin) => seen.posts.push([data, origin]) }
-        : globalThis
     Object.defineProperty(globalThis, "location", { value: new URL(href), configurable: true })
-    Object.defineProperty(globalThis, "parent", { value: fakeParent, configurable: true })
     globalThis.fetch = (url, init) => {
-        seen.fetches.push([String(url), init?.method ?? "GET", init?.body ? JSON.parse(init.body) : null])
+        const method = init?.method ?? "GET"
+        seen.fetches.push([String(url), method, init?.body ? JSON.parse(init.body) : null])
+        if (method === "POST") {
+            return Promise.resolve(
+                windows ? new Response(JSON.stringify({ ok: true })) : new Response("no window", { status: 409 }),
+            )
+        }
         return Promise.resolve(new Response(JSON.stringify(APPS)))
     }
     globalThis.open = (url) => seen.opened.push(url)
@@ -24,7 +26,6 @@ async function asPage(href, { framed = true } = {}, body) {
         globalThis.fetch = real.fetch
         globalThis.open = real.open
         delete globalThis.location
-        delete globalThis.parent
     }
     return seen
 }
@@ -44,7 +45,7 @@ Deno.test("appInstalled: built-ins always, apps by name or title", async () => {
     })
 })
 
-Deno.test("openApp in the shell: posts open_app with the install name; the Launcher gets its filters in its link", async () => {
+Deno.test("openApp asks Desktop (POST ui/apps/{pkg}/open) with the install name; the Launcher gets its filters in its link", async () => {
     const seen = await asPage("http://127.0.0.1:7341/apps/dim-controller/", {}, async () => {
         assertEquals(await openApp("Controller", { path: "#record" }), true)
         assertEquals(
@@ -54,17 +55,18 @@ Deno.test("openApp in the shell: posts open_app with the install name; the Launc
         assertEquals(await openApp("launcher"), true)
         assertEquals(await openApp("dim-nope", {}), false)
     })
-    assertEquals(seen.posts.map(([data]) => [data.app, data.path]), [
-        ["dim-controller", "#record"],
-        ["launcher", "?q=go2+nav&robot=go2&needs=cmd_vel&blueprint=unitree-go2"],
-        ["launcher", null],
+    assertEquals(seen.fetches.filter(([, method]) => method === "POST").map(([url, , body]) => [url, body]), [
+        ["http://127.0.0.1:7341/gateways/desktop/ui/apps/dim-controller/open", { path: "#record" }],
+        ["http://127.0.0.1:7341/gateways/desktop/ui/apps/launcher/open", {
+            path: "?q=go2+nav&robot=go2&needs=cmd_vel&blueprint=unitree-go2",
+        }],
+        ["http://127.0.0.1:7341/gateways/desktop/ui/apps/launcher/open", {}],
     ])
-    assertEquals(seen.posts[0][0].dimosShell, 1)
-    assertEquals(seen.fetches.filter(([, method]) => method !== "GET"), [])
+    assertEquals(seen.opened, [])
 })
 
-Deno.test("openApp on its own page under Desktop opens /?app=<id> in a new tab", async () => {
-    const seen = await asPage("http://127.0.0.1:7341/apps/dim-controller/", { framed: false }, async () => {
+Deno.test("openApp with no Desktop window open opens /?app=<id> in a new tab", async () => {
+    const seen = await asPage("http://127.0.0.1:7341/apps/dim-controller/", { windows: false }, async () => {
         assertEquals(await openApp("appstore"), true)
     })
     assertEquals(seen.opened, ["http://127.0.0.1:7341/?app=appstore"])

@@ -207,7 +207,31 @@ async function askDefault() {
     }
 }
 
-/** Starts following the theme on this page (idempotent): applies it now, then every change; returns its off. */
+/**
+ * One message of GET /gateways/desktop/ui/theme/events (pure: what to show next).
+ * @param {ThemeState} state
+ * @param {{ type?: string, version?: number, css?: string | null, preview?: string | null }} event
+ * @returns {ThemeState}
+ */
+export function themeEventState(state, event) {
+    if (event.type === "state") {
+        return { ...state, preview: event.preview ?? null }
+    }
+    if (event.type === "themes") {
+        return { ...state, version: event.version ?? Date.now() }
+    }
+    if (event.type === "preview") {
+        return { ...state, preview: event.css ?? null }
+    }
+    return state
+}
+
+/**
+ * Starts following the theme on this page (idempotent): applies it now, then every change; returns its off. Which
+ * theme this browser shows is its own pick in storage (`dimos.theme`), which every page of Desktop's origin shares and
+ * hears change; a new theme list (new CSS) and the tweaker's live preview come from GET
+ * /gateways/desktop/ui/theme/events (which an app declares under `uses: "@desktop-gateway"`).
+ */
 export function followTheme() {
     // off Desktop: Portal, with nothing to follow
     if (following || !globalThis.addEventListener || !onDesktop()) {
@@ -220,27 +244,26 @@ export function followTheme() {
             show({ ...state, id: themeInEffect() })
         }
     }
-    const onMessage = (event) => {
-        // only the page that frames this one (the shell), or this page itself
-        if (isThemeMessage(event.data) && (event.source === globalThis.parent || event.source === globalThis.self)) {
-            show(nextState(state, event.data))
-        }
-    }
     addEventListener("storage", onStorage)
-    addEventListener("message", onMessage)
-    if (globalThis.parent && globalThis.parent !== globalThis.self) {
-        // framed: the shell answers with what's in effect (the tweaker's preview, a newer theme list)
-        try {
-            globalThis.parent.postMessage({ type: "dimos-theme-hello" }, "*")
-        } catch {
-            // no parent to ask
-        }
-    } else {
-        askDefault()
+    askDefault()
+    let events = null
+    try {
+        events = typeof EventSource === "undefined"
+            ? null
+            : new EventSource(new URL("/gateways/desktop/ui/theme/events", location.href))
+        events?.addEventListener("message", (message) => {
+            try {
+                show(themeEventState(state, JSON.parse(String(message.data))))
+            } catch {
+                // not one of Desktop's
+            }
+        })
+    } catch {
+        // no Desktop to follow: this browser's own pick only
     }
     following = () => {
         removeEventListener("storage", onStorage)
-        removeEventListener("message", onMessage)
+        events?.close()
         following = null
     }
     return following
