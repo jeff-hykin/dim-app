@@ -7,8 +7,8 @@ export interface HardwareModel {
     /** each file the USD names, by that name ("files/meshes/base.stl"), as bytes */
     files: Record<string, Uint8Array>
 }
-/** the asset paths a USD's text names under `filesDir`, each once */
-export declare function namedFiles(usd: string, filesDir: string): string[]
+/** the files a USD's text names under `filesDir`, each once (relative to `from`, the naming file, when given) */
+export declare function namedFiles(usd: string, filesDir: string, from?: string | null): string[]
 /** a hardware module's default USD and the files it names, from the dimos gateway */
 export declare function hardwareModel(
     name: string,

@@ -4,8 +4,10 @@
 //     const { usd, files } = await hardwareModel("unitree-go2")  // files: { "files/meshes/base.stl": Uint8Array, ... }
 //
 // The module is its catalog name (GET /gateways/dimos/catalog/modules lists them; only ones whose `traits` include
-// "hardware" have a model, any other answers 404). The USD names its files `@files/<path>@`; all of them come back from
-// one batch call, each as bytes. A name the gateway doesn't have is left out (the USD may name optional files).
+// "hardware" have a model, any other answers 404). The USD names its files `@files/<path>@`, and a text USD among them
+// names more relative to itself (`@materials.usda@` beside `files/mesh.usda`), so files are asked for in rounds, one
+// batch call each, until nothing new is named; each comes back as bytes. A name the gateway doesn't have is left out
+// (the USD may name optional files). A binary USD (.usd/.usdc crate) is returned but not read for further names.
 //
 // The app's dimos.yaml has to declare both calls:
 //
@@ -18,11 +20,35 @@
 
 import { desktopBase } from "./gateway_base.js"
 
-/** The asset paths a USD's text names under `filesDir` (`@files/meshes/a.stl@`), each once, in order. */
-export function namedFiles(usd, filesDir) {
+/** `path` with its `.` and `..` parts applied ("files/a/../b.usda" -> "files/b.usda"); null when it climbs out. */
+function normalized(path) {
+    const parts = []
+    for (const part of path.split("/")) {
+        if (part === "..") {
+            if (parts.length === 0) {
+                return null
+            }
+            parts.pop()
+        } else if (part !== "." && part !== "") {
+            parts.push(part)
+        }
+    }
+    return parts.join("/")
+}
+
+/**
+ * The files a USD's text names under `filesDir`, each once, in order: as `@files/<path>@` in the root USD, and relative
+ * to `from` (the naming file's own name, e.g. "files/mesh.usda") in one the root names.
+ */
+export function namedFiles(usd, filesDir, from = null) {
     const names = []
-    for (const [, path] of String(usd).matchAll(/@([^@\s]+)@/g)) {
-        if (path.startsWith(`${filesDir}/`) && !names.includes(path)) {
+    const folder = from ? from.slice(0, from.lastIndexOf("/") + 1) : ""
+    for (const [, asset] of String(usd).matchAll(/@([^@\s]+)@/g)) {
+        if (/^[a-z]+:/i.test(asset) || asset.startsWith("/")) {
+            continue // a URL or an absolute path: not one of the module's files
+        }
+        const path = asset.startsWith(`${filesDir}/`) ? normalized(asset) : from ? normalized(folder + asset) : null
+        if (path && path.startsWith(`${filesDir}/`) && !names.includes(path)) {
             names.push(path)
         }
     }
@@ -68,20 +94,28 @@ export async function hardwareModel(name, { origin, href, fetch: fetchImpl = glo
         fetchImpl,
         new URL(`gateways/dimos/catalog/modules/${module}/base_usd`, desktop),
     )
-    const names = namedFiles(usd, filesDir)
-    if (names.length === 0) {
-        return { usd, filesDir, files: {} }
-    }
-    const url = new URL(`gateways/dimos/catalog/modules/${module}/hardware_files`, desktop)
-    for (const path of names) {
-        url.searchParams.append("path", path)
-    }
-    const answer = await getJson(fetchImpl, url)
     const files = {}
-    for (const [path, data] of Object.entries(answer.files ?? {})) {
-        if (typeof data === "string") {
-            files[path] = fromBase64(data)
+    const asked = new Set()
+    let wanted = namedFiles(usd, filesDir)
+    while (wanted.length > 0) {
+        const url = new URL(`gateways/dimos/catalog/modules/${module}/hardware_files`, desktop)
+        for (const path of wanted) {
+            asked.add(path)
+            url.searchParams.append("path", path)
         }
+        const answer = await getJson(fetchImpl, url)
+        const next = []
+        for (const [path, data] of Object.entries(answer.files ?? {})) {
+            if (typeof data !== "string") {
+                continue
+            }
+            files[path] = fromBase64(data)
+            if (path.endsWith(".usda")) {
+                const named = namedFiles(new TextDecoder().decode(files[path]), filesDir, path)
+                next.push(...named.filter((name) => !asked.has(name) && !next.includes(name)))
+            }
+        }
+        wanted = next
     }
     return { usd, filesDir, files }
 }
