@@ -192,7 +192,11 @@ const isPlainObject = (value) =>
 export function convertBySignature(params, args, kwargs, isMsgType) {
     const typeOf = (param) => {
         const ref = param?.annotation
-        return typeof ref === "string" && ref.includes(":") && isMsgType(msgTypeOfRef(ref)) ? msgTypeOfRef(ref) : null
+        if (typeof ref !== "string" || !ref.includes(":")) {
+            return null
+        }
+        // a dimos message class is always sent as one: a type the codec can't encode fails here, not as a dict in Python
+        return ref.startsWith("dimos.msgs.") || isMsgType(msgTypeOfRef(ref)) ? msgTypeOfRef(ref) : null
     }
     const convert = (param, value) => {
         const type = typeOf(param)

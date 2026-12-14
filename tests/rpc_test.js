@@ -236,3 +236,16 @@ Deno.test("convertBySignature: plain objects given to message-typed parameters b
     const [byName] = convertBySignature(params, [], { goal: { y: 3 } }, isMsgType).slice(1)
     assertEquals(decodeCbor(encodeCbor(byName.goal, encodeMsg), decodeMsg), { x: 0, y: 3, z: 0 })
 })
+
+Deno.test("convertBySignature: a dimos message class the codec can't encode is still sent as that message", () => {
+    const params = [{
+        name: "trajectory",
+        kind: "POSITIONAL_OR_KEYWORD",
+        annotation: "dimos.msgs.trajectory_msgs.JointTrajectory:JointTrajectory",
+    }]
+    const [[sent]] = convertBySignature(params, [{ points: [] }], {}, () => false)
+    const encodeUnknown = (type) => {
+        throw new Error(`${type} has no LCM schema`)
+    }
+    assertThrows(() => encodeCbor(sent, encodeUnknown), Error, "trajectory_msgs.JointTrajectory has no LCM schema")
+})
