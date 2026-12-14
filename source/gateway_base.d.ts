@@ -5,7 +5,7 @@ import type { AppZenoh } from "./zenoh.d.ts"
 export const CONFIG_EVENT: "config"
 
 /** Desktop's base URL, ending in `/`: `origin`, or this page's own. Throws with no page URL and no `origin`. */
-export function desktopBase(origin: string | undefined, who: string): string
+export function desktopBase(origin: string | undefined, who: string, href?: string): string
 
 /**
  * Subscribes to the gateway's config bust signal for `settings` (`null` or `[]`: every setting) and calls

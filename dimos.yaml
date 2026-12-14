@@ -14,6 +14,10 @@ uses:
         # config.js: sharedConfig(), the shared config.yaml's settings as the gateway resolves them; its `config`
         # event (<ns>/dimos/events/config/<setting>, one topic per setting; watchSharedConfig) says to read it again
         - GET /config
+        # dim_app.js / rpc.js: DimApp.call's transport "http" (callRpcHttp), and the instance listing that finds a
+        # namespaced instance by its class name
+        - POST /active/modules/{id}/rpcs/{name}
+        - GET /active/modules
     "@desktop-gateway":
         # notify.js: notifications, with the app's icon as the default
         - POST /ui/notifications

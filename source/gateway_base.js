@@ -23,13 +23,13 @@ export const CONFIG_EVENT = "config"
  * so an app under a path prefix asks the right place).
  * @param {string | undefined} origin
  * @param {string} who the caller's name, for the error a page-less process gets
+ * @param {string | undefined} [href] the page's URL (default: this page's)
  * @returns {string}
  */
-export function desktopBase(origin, who) {
+export function desktopBase(origin, who, href = globalThis.location?.href) {
     if (origin) {
         return origin.endsWith("/") ? origin : `${origin}/`
     }
-    const href = globalThis.location?.href
     if (!href) {
         throw new Error(
             `${who}: no page URL to ask from; pass { origin: dimContext().desktopUrl } (a backend's DIMOS_APP has it)`,

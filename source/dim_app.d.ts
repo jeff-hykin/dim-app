@@ -98,6 +98,7 @@ export class DimApp {
     publish(topic: string, type: string | MsgType, value: unknown): Promise<void>
     publisher(topic: string, type: string | MsgType, options?: Record<string, unknown>): Promise<DimPublisher>
     /** call a module's @rpc method ("<instance name>.<method>", e.g. "fleet/robot0/navigator.plan") over zenoh, at the
-     * address the run's Coordinator.list_modules gives it; rejects with a DimRpcError */
+     * address the run's Coordinator.list_modules gives it, or with `{ transport: "http" }` through the dimos gateway;
+     * rejects with a DimRpcError */
     call<T = unknown>(name: string, args?: unknown[] | Record<string, unknown>, options?: CallOptions): Promise<T>
 }

@@ -1,8 +1,8 @@
 // deno test -A tests/dim_app_test.js
 import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1"
 import { DimApp, dimosKey } from "../source/dim_app.js"
-import { decodeCbor, DimRpcError, encodeCbor } from "../source/rpc.js"
-import { fakes, tick } from "./test_fakes.js"
+import { decodeCbor, DimRpcError, encodeCbor, rpcMsg } from "../source/rpc.js"
+import { fakes, INFO, tick } from "./test_fakes.js"
 
 const HREF = "http://h:7341/apps/my-app/"
 const MSGS_TS = new URL(`file://${Deno.env.get("HOME")}/repos/dimos_server_live/dimos/gateway/msgs/msgs.ts`)
@@ -402,5 +402,115 @@ Deno.test("DimApp.call: no Coordinator answering is no_answer", async () => {
         serveRun(client, () => [])
         const error = await assertRejects(() => app.call("Arm.move", []), DimRpcError, "no dimos Coordinator answered")
         assertEquals(error.code, "no_answer")
+    })
+})
+
+/**
+ * A fetch serving the zenoh-gateway discovery and a dimos gateway whose instances are `ids`: each CBOR call answers
+ * `answer(id, method, request)` (a `{result, error}`), `GET active/modules` lists `listing`.
+ */
+function fakeGateway({ ids, listing = [], answer }) {
+    const posts = []
+    const serve = (url, init) => {
+        const path = new URL(url).pathname
+        if (path.endsWith("/gateways/desktop/management/gateways/zenoh")) {
+            return Response.json(INFO)
+        }
+        if (path === "/gateways/dimos/active/modules") {
+            return Response.json({ modules: listing })
+        }
+        const match = /^\/gateways\/dimos\/active\/modules\/([^/]+)\/rpcs\/([^/]+)$/.exec(path)
+        if (!match || init.method !== "POST" || init.headers["content-type"] !== "application/cbor") {
+            return new Response("no", { status: 404 })
+        }
+        const [, id, method] = match.map(decodeURIComponent)
+        const request = decodeCbor(init.body, (type, bytes) => ({ type, bytes: [...bytes] }))
+        posts.push([id, method, request])
+        if (!ids.includes(id)) {
+            return Response.json({ error: `no running module ${id}` }, { status: 404 })
+        }
+        if (method === "get_rpc_signatures") {
+            return cborResponse({ result: [], error: null })
+        }
+        return cborResponse(answer(id, method, request))
+    }
+    return { fetch: (url, init = {}) => Promise.resolve(serve(url, init)), posts }
+}
+const cborResponse = (value) =>
+    new Response(encodeCbor(value, (_type, value) => new Uint8Array([value.n])), {
+        headers: { "content-type": "application/cbor" },
+    })
+
+Deno.test("DimApp.call http: CBOR to the dimos gateway, messages decoded both ways", async () => {
+    const gateway = fakeGateway({
+        ids: ["navigator"],
+        answer: (_id, _method, request) => ({
+            result: rpcMsg("test_msgs.Num", { n: request.kwargs.n.bytes[0] + 1 }),
+            error: null,
+        }),
+    })
+    await withApp({ msgs: fakeMsgs(), fetch: gateway.fetch }, async (app, client) => {
+        const sent = rpcMsg("test_msgs.Num", { n: 4 })
+        const got = await app.call("Navigator.plan_to", { n: sent }, { transport: "http", timeoutMs: 5000 })
+        assertEquals(got, { n: 5 })
+        assertEquals(gateway.posts.map(([id, method]) => `${id}.${method}`), [
+            "navigator.get_rpc_signatures",
+            "navigator.plan_to",
+        ])
+        assertEquals(gateway.posts[1][2], {
+            args: [],
+            kwargs: { n: { type: "test_msgs.Num", bytes: [4] } },
+            timeout: 5,
+        })
+        assertEquals(client.queries, []) // nothing over zenoh
+    })
+})
+
+Deno.test("DimApp.call http: the method's exception is a DimRpcError with its type and traceback", async () => {
+    const gateway = fakeGateway({
+        ids: ["navigator"],
+        answer: () => ({
+            result: null,
+            error: { type_name: "ValueError", type_module: "builtins", args: ["bad x"], traceback: "Traceback ..." },
+        }),
+    })
+    await withApp({ msgs: fakeMsgs(), fetch: gateway.fetch }, async (app) => {
+        const error = await assertRejects(
+            () => app.call("Navigator.plan_to", [1], { transport: "http" }),
+            DimRpcError,
+            "ValueError: bad x",
+        )
+        assertEquals([error.code, error.typeName, error.args, error.traceback], [
+            "exception",
+            "ValueError",
+            ["bad x"],
+            "Traceback ...",
+        ])
+    })
+})
+
+Deno.test("DimApp.call http: a namespaced instance's class name is found in the gateway's listing", async () => {
+    const gateway = fakeGateway({
+        ids: ["fleet:robot0:arm"],
+        listing: [{ id: "fleet:robot0:arm", class: "Arm" }],
+        answer: (id) => ({ result: id, error: null }),
+    })
+    await withApp({ msgs: fakeMsgs(), fetch: gateway.fetch }, async (app) => {
+        assertEquals(await app.call("fleet/robot0/arm.move", [], { transport: "http" }), "fleet:robot0:arm")
+        assertEquals(await app.call("Arm.move", [], { transport: "http" }), "fleet:robot0:arm")
+        assertEquals(await app.call("Arm.move", [], { transport: "http" }), "fleet:robot0:arm") // kept: no 404 again
+        const error = await assertRejects(() => app.call("Nope.move", [], { transport: "http" }), DimRpcError)
+        assertEquals([error.code, error.status], ["no_answer", 404])
+    })
+})
+
+Deno.test("DimApp.call: transport is webrtc or http; http takes an instance name", async () => {
+    await withApp({ msgs: fakeMsgs() }, async (app) => {
+        await assertRejects(() => app.call("Arm.move", [], { transport: "zenoh" }), Error, '"webrtc" or "http"')
+        await assertRejects(
+            () => app.call("Coordinator.list_modules", [], { transport: "http" }),
+            Error,
+            'an RPC address is "webrtc" only',
+        )
     })
 })

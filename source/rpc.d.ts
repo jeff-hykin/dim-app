@@ -1,5 +1,7 @@
 // Types for rpc.js
 export declare const EXCEPTION_ENCODING: "dimos/rpc-exception"
+/** the Content-Type of the dimos gateway's CBOR RPC call */
+export declare const CBOR_TYPE: "application/cbor"
 /** A decoded message's Python class ("module:qualname"); a result passed back into a call stays that class. */
 export declare const MSG_REF: unique symbol
 export type RpcErrorCode = "exception" | "no_answer" | "bad_reply"
@@ -14,6 +16,8 @@ export declare class DimRpcError extends Error {
     readonly args?: unknown[]
     /** the remote traceback, formatted */
     readonly traceback?: string
+    /** the dimos gateway's HTTP status, for an http call it refused */
+    status?: number
 }
 export interface RpcMsg {
     readonly type: string
@@ -28,6 +32,8 @@ export interface CallOptions {
     kwargs?: Record<string, unknown>
     /** default 30000; the gateway caps it at 60000 */
     timeoutMs?: number
+    /** DimApp.call: "webrtc" (default, a zenoh query over the zenoh-gateway) or "http" (through the dimos gateway) */
+    transport?: "webrtc" | "http"
 }
 /** `{ instance, method, key }` of "<instance>.<method>" (key: `dimos/rpc/<instance>/<method>`, for an RPC address) */
 export declare function rpcName(name: string): { instance: string; method: string; key: string }
@@ -76,5 +82,23 @@ export declare function callRpc(
         decodeMsg: (type: string, bytes: Uint8Array, ref: string) => unknown
         params?: { name: string; kind?: string; annotation?: string | null }[]
         isMsgType?: (type: string) => boolean
+    },
+): Promise<unknown>
+/** dimos's serialized exception `{type_name, type_module, args, traceback}` as a DimRpcError "exception" */
+export declare function rpcException(name: string, value: unknown): DimRpcError
+/** the dimos gateway's id for an instance name: "robot0/navigator" → "robot0:navigator", "Navigator" → "navigator" */
+export declare function gatewayModuleId(instance: string): string
+/** callRpc over HTTP, through the dimos gateway of the Desktop at `desktopUrl` (gateway_base.js's desktopBase) */
+export declare function callRpcHttp(
+    desktopUrl: string | URL,
+    moduleId: string,
+    method: string,
+    args: unknown[] | Record<string, unknown> | undefined,
+    options: CallOptions & {
+        encodeMsg: (type: string, value: unknown) => Uint8Array
+        decodeMsg: (type: string, bytes: Uint8Array, ref: string) => unknown
+        params?: { name: string; kind?: string; annotation?: string | null }[]
+        isMsgType?: (type: string) => boolean
+        fetch?: typeof fetch
     },
 ): Promise<unknown>

@@ -14,7 +14,18 @@
 
 import { getZenoh, updatedOptions } from "./zenoh.js"
 import { rosCodec, rosTypeName, rosTypeOfSample } from "./ros.js"
-import { callRpc, DimRpcError, isCoordinatorAddress, isRpcAddress, listModules, moduleAddress, rpcName } from "./rpc.js"
+import { desktopBase } from "./gateway_base.js"
+import {
+    callRpc,
+    callRpcHttp,
+    DimRpcError,
+    gatewayModuleId,
+    isCoordinatorAddress,
+    isRpcAddress,
+    listModules,
+    moduleAddress,
+    rpcName,
+} from "./rpc.js"
 
 const MISSING_ENDPOINT = 'DimApp needs msgDecodeEndpoint, e.g. "../../gateways/dimos/msgs.js" ' +
     '(and declare GET /msgs.js under uses: "@dimos-gateway" in dimos.yaml)'
@@ -36,6 +47,11 @@ export class DimApp {
     #signatures = new Map()
     /** the Coordinators' list_modules answers, once asked (asked again when a call gets no answer) */
     #modules = null
+    /** instance name → its dimos gateway id, for a class name the gateway's listing had to resolve (http calls) */
+    #gatewayIds = new Map()
+    /** this page's URL, and the fetch the http calls use */
+    #href
+    #fetch
 
     /**
      * @param {{ msgDecodeEndpoint: string, msgs?: any, href?: string } & import("./zenoh.d.ts").GetZenohOptions} options
@@ -47,6 +63,8 @@ export class DimApp {
             throw new Error(MISSING_ENDPOINT)
         }
         const href = zenohOptions.href ?? globalThis.location?.href
+        this.#href = href
+        this.#fetch = zenohOptions.fetch ?? globalThis.fetch
         /** the codec module's absolute URL */
         this.msgDecodeEndpoint = msgDecodeEndpoint ? new URL(msgDecodeEndpoint, href).href : null
         /** the page's shared zenoh-gateway connection (zenoh.js's AppZenoh; `.client` is the gateway client) */
@@ -248,11 +266,19 @@ export class DimApp {
      * `traceback`), "no_answer" (no module answered within `timeoutMs`, default 30 s, at most the gateway's 60 s, or
      * the run has no such instance) or "bad_reply". The app's dimos.yaml must let the page query them: a `zenoh:` rule
      * with `messages: [query, reply]` on `dimos/rpc/**` (the addresses' hex is random, so no narrower key holds).
+     *
+     * `transport: "http"` makes the same call through the dimos gateway instead of the zenoh-gateway's WebRTC link
+     * (`POST /gateways/dimos/active/modules/<id>/rpcs/<method>` in dimos's CBOR; declare it under `"@dimos-gateway"`,
+     * no zenoh grant needed): same arguments, decoding and DimRpcError, for an instance name only (not "Coordinator" or
+     * an RPC address).
      * @param {string} name
      * @param {unknown[] | Record<string, unknown>} [args]
-     * @param {{ kwargs?: Record<string, unknown>, timeoutMs?: number }} [options]
+     * @param {{ kwargs?: Record<string, unknown>, timeoutMs?: number, transport?: "webrtc" | "http" }} [options]
      */
-    async call(name, args, options = {}) {
+    async call(name, args, { transport = "webrtc", ...options } = {}) {
+        if (transport !== "webrtc" && transport !== "http") {
+            throw new Error(`[dim-app] call's transport is "webrtc" or "http", not ${JSON.stringify(transport)}`)
+        }
         const msgs = await this.msgsReady
         const encodeMsg = (type, value) => {
             if (!msgs) {
@@ -276,8 +302,11 @@ export class DimApp {
             }
         }
         const codecs = { encodeMsg, decodeMsg }
-        await this.zenoh.ready
         const { instance, method } = rpcName(name)
+        if (transport === "http") {
+            return await this.#callHttp(instance, method, args, { ...options, ...codecs, isMsgType })
+        }
+        await this.zenoh.ready
         const callAt = async (address) => {
             // a Coordinator has no get_rpc_signatures (and its methods take no messages)
             const signatures = isCoordinatorAddress(address) ? null : await this.#instanceSignatures(address, codecs)
@@ -308,6 +337,43 @@ export class DimApp {
         }
     }
 
+    /** call() over HTTP: the gateway id from the instance name, or from the gateway's listing for a class name. */
+    async #callHttp(instance, method, args, options) {
+        if (isRpcAddress(instance)) {
+            throw new Error(
+                `[dim-app] ${instance}.${method}: transport "http" takes an instance name; an RPC address is "webrtc" only`,
+            )
+        }
+        const desktopUrl = desktopBase(undefined, "DimApp.call", this.#href)
+        const http = { ...options, fetch: this.#fetch }
+        const callAt = async (id) => {
+            const signatures = await this.#instanceSignatures(
+                `http:${id}`,
+                () => callRpcHttp(desktopUrl, id, "get_rpc_signatures", [], http),
+            )
+            const params = signatures?.find((signature) => signature.name === method)?.params
+            return await callRpcHttp(desktopUrl, id, method, args, { ...http, params })
+        }
+        const kept = this.#gatewayIds.get(instance)
+        try {
+            return await callAt(kept ?? gatewayModuleId(instance))
+        } catch (error) {
+            if (kept || instance.includes("/") || !(error instanceof DimRpcError && error.status === 404)) {
+                throw error
+            }
+            // a class name whose one instance is namespaced: the gateway's listing says which id that is
+            const listing = await this.#fetch(new URL("gateways/dimos/active/modules", desktopUrl).href)
+                .then((response) => (response.ok ? response.json() : null))
+                .catch(() => null)
+            const ids = (listing?.modules ?? []).filter((module) => module.class === instance).map((m) => m.id)
+            if (ids.length !== 1) {
+                throw error
+            }
+            this.#gatewayIds.set(instance, ids[0])
+            return await callAt(ids[0])
+        }
+    }
+
     /** Module `instance`'s RPC address, from the kept list_modules answer, asked again when it lacks it or `refresh`. */
     async #address(instance, { refresh = false, timeoutMs, ...codecs }) {
         const kept = this.#modules
@@ -335,10 +401,16 @@ export class DimApp {
         return address
     }
 
-    /** The RpcInfo list of the module at RPC address `address`, or null when it doesn't answer one. */
-    async #instanceSignatures(address, codecs) {
+    /**
+     * The RpcInfo list of the module at RPC address `address` (or `ask()`'s, keyed by `address`), or null when it
+     * doesn't answer one.
+     */
+    async #instanceSignatures(address, codecsOrAsk) {
         if (!this.#signatures.has(address)) {
-            const fetched = callRpc(this.zenoh.client, `${address}.get_rpc_signatures`, [], codecs).catch(
+            const asked = typeof codecsOrAsk === "function"
+                ? codecsOrAsk()
+                : callRpc(this.zenoh.client, `${address}.get_rpc_signatures`, [], codecsOrAsk)
+            const fetched = asked.catch(
                 (error) => {
                     // not a dimos Module (or not up yet): no conversion this time, ask again next call
                     this.#signatures.delete(address)

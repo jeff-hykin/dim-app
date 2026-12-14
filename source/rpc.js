@@ -7,6 +7,9 @@
 // CBOR of `{type_name, type_module, args, traceback}`. The CBOR is dimos's (dimos/protocol/encode/cbor.py): plain CBOR
 // plus tags 4040-4060 for Python values, of which a page sends two: 4047, a message as its class and LCM bytes, and
 // 4044, a NumPy array. Results come back with any of them.
+//
+// The same call also goes over HTTP, through the dimos gateway (callRpcHttp): the CBOR of `{args, kwargs, timeout}` to
+// `POST /gateways/dimos/active/modules/<id>/rpcs/<method>`, answered with the CBOR of `{result, error}`.
 
 /** dimos's CBOR tags (dimos/protocol/encode/cbor.py) */
 const TAG = {
@@ -33,6 +36,8 @@ const TAG = {
     literal: 4060,
 }
 export const EXCEPTION_ENCODING = "dimos/rpc-exception"
+/** The Content-Type of the dimos gateway's CBOR RPC call */
+export const CBOR_TYPE = "application/cbor"
 /** A decoded message's Python class ("module:qualname"), so a result passed back into a call stays that class. */
 export const MSG_REF = Symbol.for("dim-app.msgRef")
 
@@ -687,13 +692,97 @@ export async function callRpc(
     if (!reply.error) {
         return value
     }
+    throw rpcException(name, value)
+}
+
+/** The DimRpcError "exception" for dimos's serialized exception `{type_name, type_module, args, traceback}`. */
+export function rpcException(name, value) {
     const typeName = value?.type_name ?? "Exception"
     const remoteArgs = Array.isArray(value?.args) ? value.args : []
-    throw new DimRpcError("exception", `${typeName}: ${remoteArgs.map(String).join(", ")}`, {
+    return new DimRpcError("exception", `${typeName}: ${remoteArgs.map(String).join(", ")}`, {
         method: name,
         typeName,
         typeModule: value?.type_module,
         args: remoteArgs,
         traceback: value?.traceback,
     })
+}
+
+/**
+ * The dimos gateway's id for instance name `instance`: a namespaced one's with "/" written ":" ("robot0:navigator"),
+ * else the lowercase class name ("navigator").
+ */
+export function gatewayModuleId(instance) {
+    return instance.includes("/") ? instance.replaceAll("/", ":") : instance.toLowerCase()
+}
+
+/**
+ * Call `method` of the instance with dimos gateway id `moduleId` over HTTP: `POST <desktopUrl>gateways/dimos/active/modules/
+ * <id>/rpcs/<method>` with the dimos CBOR of `{args, kwargs, timeout}`, answered with the dimos CBOR of `{result, error}`. Same
+ * arguments, result and DimRpcError as callRpc; a "no_answer" or "bad_reply" from the gateway has its HTTP `status`.
+ * @param {string | URL} desktopUrl Desktop's base URL, ending in "/" (gateway_base.js's desktopBase)
+ * @param {string} moduleId
+ * @param {string} method
+ * @param {unknown[] | Record<string, unknown> | undefined} args
+ * @param {{ kwargs?: Record<string, unknown>, timeoutMs?: number, encodeMsg: (type: string, value: unknown) => Uint8Array,
+ *   decodeMsg: (type: string, bytes: Uint8Array, ref: string) => unknown, params?: any[],
+ *   isMsgType?: (type: string) => boolean, fetch?: typeof fetch }} options
+ */
+export async function callRpcHttp(
+    desktopUrl,
+    moduleId,
+    method,
+    args,
+    { kwargs, timeoutMs = 30_000, encodeMsg, decodeMsg, params, isMsgType, fetch: fetchImpl = globalThis.fetch },
+) {
+    const name = `${moduleId}.${method}`
+    const isKwargs = args !== undefined && !Array.isArray(args)
+    const positional = isKwargs ? [] : args ?? []
+    const keywords = { ...(isKwargs ? args : {}), ...kwargs }
+    const [callArgs, callKwargs] = params
+        ? convertBySignature(params, positional, keywords, isMsgType)
+        : [positional, keywords]
+    const body = encodeCbor({ args: callArgs, kwargs: callKwargs, timeout: timeoutMs / 1000 }, encodeMsg)
+    const url = new URL(
+        `gateways/dimos/active/modules/${encodeURIComponent(moduleId)}/rpcs/${encodeURIComponent(method)}`,
+        desktopUrl,
+    )
+    let response
+    try {
+        response = await fetchImpl(url.href, { method: "POST", headers: { "content-type": CBOR_TYPE }, body })
+    } catch (error) {
+        throw new DimRpcError("no_answer", `${url.pathname}: ${error?.message ?? error}`, { method: name })
+    }
+    if (!response.ok) {
+        const text = await response.text().catch(() => "")
+        let why = text
+        try {
+            why = JSON.parse(text).error ?? text
+        } catch {
+            // not the gateway's JSON error: its text as it is
+        }
+        // a 404 is no such module or method, a 5xx the gateway or the module not answering
+        const code = response.status === 404 || response.status >= 500 ? "no_answer" : "bad_reply"
+        const error = new DimRpcError(code, `${url.pathname}: ${response.status} ${why}`.trim(), { method: name })
+        error.status = response.status
+        throw error
+    }
+    let answer
+    try {
+        if (!String(response.headers.get("content-type")).startsWith(CBOR_TYPE)) {
+            throw new Error(`answered ${response.headers.get("content-type")}, not ${CBOR_TYPE}`)
+        }
+        answer = decodeCbor(new Uint8Array(await response.arrayBuffer()), decodeMsg)
+        if (!isPlainObject(answer) || !("result" in answer) || !("error" in answer)) {
+            throw new Error("the answer isn't {result, error}")
+        }
+    } catch (error) {
+        throw new DimRpcError("bad_reply", `${url.pathname}: can't decode the reply: ${error?.message ?? error}`, {
+            method: name,
+        })
+    }
+    if (answer.error != null) {
+        throw rpcException(name, answer.error)
+    }
+    return answer.result
 }

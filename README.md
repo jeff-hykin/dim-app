@@ -321,6 +321,20 @@ dataclasses and pydantic models as their fields, ints past 2^53 as bigints. A fa
 the run has no such instance; the timeout is `{ timeoutMs }`, default 30 s, at most the gateway's 60 s) or
 `"bad_reply"`.
 
+`app.call(name, args, { transport: "http" })` makes the same call through the dimos gateway instead of the
+zenoh-gateway's WebRTC link (`transport: "webrtc"`, the default): `POST /gateways/dimos/active/modules/<id>/rpcs/<method>`
+with dimos's CBOR of `{args, kwargs, timeout}`, answered with dimos's CBOR of `{result, error}`. Arguments, decoding
+(messages included) and `DimRpcError` are the same; a refused call's `error.status` is the HTTP status. It takes an
+instance name (not `"Coordinator"` or an RPC address) and needs no zenoh grant, only the `uses:` entry:
+
+```yaml
+uses:
+    "@dimos-gateway":
+        - GET /msgs.js
+        - POST /active/modules/{id}/rpcs/{name}
+        - GET /active/modules # finds a namespaced instance called by its class name
+```
+
 The page needs the zenoh grant on `dimos/rpc/**`: the addresses' hex is random, so no narrower key holds them. It
 covers every method of every module (`stop` included), so call only what the page means to:
 
