@@ -321,6 +321,12 @@ dataclasses and pydantic models as their fields, ints past 2^53 as bigints. A fa
 the run has no such instance; the timeout is `{ timeoutMs }`, default 30 s, at most the gateway's 60 s) or
 `"bad_reply"`.
 
+A hardware module's 3D model: `await app.hardwareModel("<module>")` (or `hardwareModel(name, { origin })` from
+`source/hardware.js` in a backend) gives `{ usd, filesDir, files }`: the module's default USD as text and every file it
+names (`@files/...@`: meshes, textures) as bytes, from `GET /gateways/dimos/catalog/modules/<name>/base_usd` and one
+batch `GET .../hardware_files?path=...` (declare both under `"@dimos-gateway"`). Only modules whose catalog `traits`
+include `"hardware"` have one.
+
 `app.call(name, args, { transport: "http" })` makes the same call through the dimos gateway instead of the
 zenoh-gateway's WebRTC link (`transport: "webrtc"`, the default): `POST /gateways/dimos/active/modules/<id>/rpcs/<method>`
 with dimos's CBOR of `{args, kwargs, timeout}`, answered with dimos's CBOR of `{result, error}`. Arguments, decoding

@@ -15,6 +15,7 @@
 import { getZenoh, updatedOptions } from "./zenoh.js"
 import { rosCodec, rosTypeName, rosTypeOfSample } from "./ros.js"
 import { desktopBase } from "./gateway_base.js"
+import { hardwareModel } from "./hardware.js"
 import {
     callRpc,
     callRpcHttp,
@@ -335,6 +336,15 @@ export class DimApp {
             }
             return await callAt(fresh)
         }
+    }
+
+    /**
+     * Hardware module `name`'s default USD and the files it names (meshes, textures) as bytes: hardware.js's
+     * hardwareModel, from this page's Desktop.
+     * @param {string} name the module's catalog name
+     */
+    async hardwareModel(name) {
+        return await hardwareModel(name, { href: this.#href, fetch: this.#fetch })
     }
 
     /** call() over HTTP: the gateway id from the instance name, or from the gateway's listing for a class name. */

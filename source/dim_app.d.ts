@@ -2,6 +2,7 @@
 import type { AppZenoh, GetZenohOptions, SubscribeOptions } from "./zenoh.d.ts"
 import type { RosCodec, RosDistro } from "./ros.d.ts"
 import type { CallOptions } from "./rpc.d.ts"
+import type { HardwareModel } from "./hardware.d.ts"
 
 /** The codec module the dimos gateway serves (GET /msgs.js); see its msgs.ts for the per-message types. */
 export interface MsgsModule {
@@ -101,4 +102,6 @@ export class DimApp {
      * address the run's Coordinator.list_modules gives it, or with `{ transport: "http" }` through the dimos gateway;
      * rejects with a DimRpcError */
     call<T = unknown>(name: string, args?: unknown[] | Record<string, unknown>, options?: CallOptions): Promise<T>
+    /** a hardware module's default USD and the files it names, as bytes (hardware.js's hardwareModel) */
+    hardwareModel(name: string): Promise<HardwareModel>
 }

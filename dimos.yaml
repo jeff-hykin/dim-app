@@ -18,6 +18,9 @@ uses:
         # namespaced instance by its class name
         - POST /active/modules/{id}/rpcs/{name}
         - GET /active/modules
+        # hardware.js: hardwareModel(), a hardware module's default USD and the files it names (one batch call)
+        - GET /catalog/modules/{name}/base_usd
+        - GET /catalog/modules/{name}/hardware_files
     "@desktop-gateway":
         # notify.js: notifications, with the app's icon as the default
         - POST /ui/notifications
